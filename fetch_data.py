@@ -23,8 +23,9 @@ def req(url, data=None, headers=None, raw=False):
             r = urllib.request.urlopen(urllib.request.Request(url, data=body, headers=h), timeout=40)
             break
         except urllib.error.HTTPError as e:
-            if e.code != 429 or attempt == 3: raise
-            time.sleep(20 * (attempt + 1))
+            # 429: giới hạn tốc độ; 400/5xx: Vietcap đôi khi trả lỗi tạm thời
+            if e.code not in (400, 429, 500, 502, 503, 504) or attempt == 3: raise
+            time.sleep(20 * (attempt + 1) if e.code == 429 else 5 * (attempt + 1))
     b = r.read()
     if r.headers.get('Content-Encoding') == 'gzip' or b[:2] == b'\x1f\x8b':
         b = gzip.decompress(b)
