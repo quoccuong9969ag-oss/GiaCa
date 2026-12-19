@@ -42,13 +42,17 @@ h1{font-family:Georgia,"Times New Roman",serif;font-weight:400;font-size:28px;ma
 .lg-v{background:var(--fg)}.lg-i{background:var(--muted);height:0;border-top:2px dashed var(--muted)}
 .note{color:var(--muted);font-size:11px;margin-top:12px}
 .mini{font:inherit;font-size:12px;padding:3px 6px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--fg)}
-.ls-list{list-style:none;margin:10px 0 0;padding:0;counter-reset:ls}
-.ls-list li{display:flex;align-items:baseline;gap:10px;padding:9px 0;border-bottom:1px solid var(--line);counter-increment:ls}
+.ls-cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
+.ls-cols>div{min-width:0}
+.ls-term{font-size:12px;color:var(--muted);margin-top:10px;font-weight:600}
+.ls-list{list-style:none;margin:2px 0 0;padding:0;counter-reset:ls}
+.ls-list li{display:flex;align-items:baseline;gap:6px;padding:8px 0;border-bottom:1px solid var(--line);counter-increment:ls}
 .ls-list li:last-child{border-bottom:0}
-.ls-list li::before{content:counter(ls);color:var(--muted);font-size:12px;width:12px}
-.ls-bank{flex:1;font-size:15px}
-.ls-ch{color:var(--muted);font-size:11px;margin-left:6px}
-.ls-rate{font-family:Georgia,"Times New Roman",serif;font-size:22px;font-variant-numeric:tabular-nums}
+.ls-list li::before{content:counter(ls);color:var(--muted);font-size:12px;width:10px;flex:none}
+.ls-rate{flex:none}
+.ls-bank{flex:1;font-size:13px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ls-ch{color:var(--muted);font-size:10px;margin-left:4px}
+.ls-rate{font-family:Georgia,"Times New Roman",serif;font-size:17px;font-variant-numeric:tabular-nums}
 .ls-foot{color:var(--muted);font-size:11px;margin-top:6px}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px;min-width:0}
@@ -95,7 +99,7 @@ footer{color:var(--muted);font-size:11px;margin-top:20px}
     <div class="card"><div class="top"><h3>E1VFVN30</h3><span class="date" id="d-E1VFVN30"></span></div><span class="big" id="p-E1VFVN30">—</span> <span class="unit">đ</span> <span class="chg" id="c-E1VFVN30"></span><div class="chart" data-series="E1VFVN30"></div></div>
     <div class="card"><div class="top"><h3>Bitcoin</h3></div><span class="big" id="p-BTC">—</span> <span class="unit">USD</span> <span class="chg" id="c-BTC"></span><div class="chart" data-series="BTC"></div></div>
     <div class="card"><div class="top"><h3>Vàng nhẫn DOJI (bán ra)</h3></div><span class="big" id="p-GOLD">—</span> <span class="unit">đ/lượng</span> <span class="chg" id="c-GOLD"></span><div class="chart" data-series="GOLD"></div></div>
-    <div class="card" id="lai-suat"><div class="top"><h3>Top 5 lãi suất tiết kiệm</h3><select id="ls-term" class="mini" aria-label="Kỳ hạn"><option value="m1">1 tháng</option><option value="m3">3 tháng</option><option value="m6">6 tháng</option><option value="m12" selected>12 tháng</option><option value="m18">18 tháng</option><option value="m24">24 tháng</option><option value="m36">36 tháng</option></select></div><ol class="ls-list" id="ls-list"></ol><div class="ls-foot">%/năm · Nguồn 24HMoney</div></div>
+    <div class="card" id="lai-suat"><div class="top"><h3>Top 5 lãi suất tiết kiệm</h3><span class="date">%/năm</span></div><div class="ls-cols"><div><div class="ls-term">6 tháng</div><ol class="ls-list" data-term="m6"></ol></div><div><div class="ls-term">12 tháng</div><ol class="ls-list" data-term="m12"></ol></div></div><div class="ls-foot">Nguồn 24HMoney · "online": chỉ khi gửi qua app</div></div>
   </div>
   </section>
   <section id="dca" hidden>
@@ -216,21 +220,22 @@ footer{color:var(--muted);font-size:11px;margin-top:20px}
 
   // ---------- Top lãi suất ----------
   function drawRates(){
-    const term = document.getElementById('ls-term').value;
-    const best = new Map();
-    rows('deposit').forEach(r => { const v = +r[term]; if (!r[term] || !isFinite(v)) return; const cur = best.get(r.bank); if (!cur || v > cur.v) best.set(r.bank, {bank: r.bank, v, ch: r.channel}); });
-    const top = [...best.values()].sort((a, b) => b.v - a.v).slice(0, 5);
-    const ol = document.getElementById('ls-list'); ol.replaceChildren();
-    if (!top.length) { const li = document.createElement('li'); li.textContent = D.deposit ? 'Không có dữ liệu cho kỳ hạn này.' : 'Không tải được lãi suất.'; ol.append(li); return; }
-    top.forEach(t => {
-      const li = document.createElement('li');
-      const b = document.createElement('span'); b.className = 'ls-bank'; b.textContent = t.bank;
-      if (t.ch === 'Online') { const c = document.createElement('span'); c.className = 'ls-ch'; c.textContent = 'online'; b.append(c); }
-      const r = document.createElement('span'); r.className = 'ls-rate'; r.textContent = t.v.toLocaleString('vi-VN', {minimumFractionDigits: 2, maximumFractionDigits: 2}) + '%';
-      li.append(b, r); ol.append(li);
+    document.querySelectorAll('#lai-suat .ls-list').forEach(ol => {
+      const term = ol.dataset.term;
+      const best = new Map();
+      rows('deposit').forEach(r => { const v = +r[term]; if (!r[term] || !isFinite(v)) return; const cur = best.get(r.bank); if (!cur || v > cur.v) best.set(r.bank, {bank: r.bank, v, ch: r.channel}); });
+      const top = [...best.values()].sort((a, b) => b.v - a.v).slice(0, 5);
+      ol.replaceChildren();
+      if (!top.length) { const li = document.createElement('li'); li.textContent = D.deposit ? 'Không có dữ liệu.' : 'Không tải được.'; ol.append(li); return; }
+      top.forEach(t => {
+        const li = document.createElement('li');
+        const bk = document.createElement('span'); bk.className = 'ls-bank'; bk.textContent = t.bank; bk.title = t.bank;
+        if (t.ch === 'Online') { const c = document.createElement('span'); c.className = 'ls-ch'; c.textContent = 'online'; bk.append(c); }
+        const rt_ = document.createElement('span'); rt_.className = 'ls-rate'; rt_.textContent = t.v.toLocaleString('vi-VN', {minimumFractionDigits: 1, maximumFractionDigits: 2}) + '%';
+        li.append(bk, rt_); ol.append(li);
+      });
     });
   }
-  document.getElementById('ls-term').addEventListener('change', drawRates);
   drawRates();
   // ---------- DCA ----------
   const btc0 = rows('btc')[0] || {};
