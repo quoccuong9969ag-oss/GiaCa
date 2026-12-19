@@ -1,6 +1,6 @@
 # Theo dõi giá tài sản
 
-Trang web tĩnh theo dõi giá DCDS, VESAF (quỹ mở), E1VFVN30 (ETF), Bitcoin và vàng nhẫn DOJI.
+Trang web tĩnh (tab Giá và tab DCA mô phỏng đầu tư định kỳ) theo dõi giá DCDS, VESAF (quỹ mở), E1VFVN30 (ETF), Bitcoin và vàng nhẫn DOJI.
 
 - `fetch_data.py` lấy giá từ Fmarket, Vietcap, CoinGecko và 24HMoney, ghi vào `data/`.
 - `history/gold_history.json` lưu lịch sử giá vàng DOJI (nguồn không có lịch sử).
