@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Lấy dữ liệu giá tài sản VN từ nguồn công khai, ghi JSON {rows, meta} cho dashboard.
 Nguồn: api.fmarket.vn (DCDS, VESAF), trading.vietcap.com.vn (E1VFVN30), api.coingecko.com + api.exchange.coinbase.com (BTC),
-24hmoney.vn (giá vàng DOJI). Chạy: python3 -I fetch_data.py [out_dir]
+24hmoney.vn (giá vàng DOJI, lãi suất tiền gửi). Chạy: python3 -I fetch_data.py [out_dir]
 """
 import json, re, sys, time, html, gzip, os, datetime as dt, urllib.request, urllib.error
 
@@ -164,10 +164,26 @@ def gold():
     json.dump(hist, open(path, 'w', encoding='utf8'), ensure_ascii=False)
     write('gold_history', hist, '24HMoney, giá vàng DOJI ghi lại mỗi ngày kể từ 19/12/2026 (nguồn không có lịch sử)')
 
+# 5. Lãi suất tiền gửi (24hmoney)
+def deposit():
+    s = req('https://24hmoney.vn/lai-suat-gui-ngan-hang', raw=True)
+    tbs = re.findall(r'<table.*?</table>', s, re.S)
+    terms = ['m1', 'm3', 'm6', 'm12', 'm18', 'm24', 'm36']
+    rows = []
+    for ch, tb in zip(['Tại quầy', 'Online'], tbs[:2]):
+        for r in re.findall(r'<tr.*?</tr>', tb, re.S)[1:]:
+            c = cells(r)
+            if len(c) < 8: continue
+            row = {'bank': c[0], 'channel': ch}
+            for k, v in zip(terms, c[1:8]): row[k] = num(v)
+            rows.append(row)
+    if not rows: raise RuntimeError('Không đọc được bảng lãi suất 24hmoney')
+    write('deposit', rows, '24HMoney (24hmoney.vn/lai-suat-gui-ngan-hang), %/năm, tiền gửi VND cá nhân')
+
 if __name__ == '__main__':
     os.makedirs(OUT, exist_ok=True); os.makedirs(HIST, exist_ok=True)
     fails = []
-    for f in (funds, etf, btc, gold):
+    for f in (funds, etf, btc, gold, deposit):
         try: f()
         except Exception as e:
             fails.append(f.__name__); print('FAIL', f.__name__, repr(e))
