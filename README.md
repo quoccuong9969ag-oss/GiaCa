@@ -4,4 +4,4 @@ Trang web tĩnh theo dõi giá DCDS, VESAF (quỹ mở), E1VFVN30 (ETF), Bitcoin
 
 - `fetch_data.py` lấy giá từ Fmarket, Vietcap, CoinGecko và 24HMoney, ghi vào `data/`.
 - `history/gold_history.json` lưu lịch sử giá vàng DOJI (nguồn không có lịch sử).
-- GitHub Actions (`.github/workflows/update.yml`) chạy mỗi ngày lúc 19:31 giờ Việt Nam, rồi đăng trang lên GitHub Pages. Có thể chạy tay ở tab Actions → "Run workflow".
+- GitHub Actions (`.github/workflows/update.yml`) chạy lúc 8:31, 13:31 và 19:31 giờ Việt Nam mỗi ngày, rồi đăng trang lên GitHub Pages. Có thể chạy tay ở tab Actions → "Run workflow".

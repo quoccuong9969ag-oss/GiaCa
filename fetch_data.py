@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Lấy dữ liệu giá tài sản VN từ nguồn công khai, ghi JSON {rows, meta} cho dashboard.
-Nguồn: api.fmarket.vn (DCDS, VESAF), trading.vietcap.com.vn (E1VFVN30), api.coingecko.com (BTC),
+Nguồn: api.fmarket.vn (DCDS, VESAF), trading.vietcap.com.vn (E1VFVN30), api.coingecko.com + api.exchange.coinbase.com (BTC),
 24hmoney.vn (giá vàng DOJI). Chạy: python3 -I fetch_data.py [out_dir]
 """
 import json, re, sys, time, html, gzip, os, datetime as dt, urllib.request, urllib.error
@@ -71,7 +71,7 @@ def funds():
         'page': 1, 'pageSize': 300, 'isIpo': False, 'fundAssetTypes': [], 'bondRemainPeriods': [], 'searchField': '',
         'isBuyByReward': False, 'thirdAppIds': []}, {'Content-Type': 'application/json'})
     rows, hist = [], []
-    frm = (NOW - dt.timedelta(days=400)).strftime('%Y%m%d'); to = NOW.astimezone(VN).strftime('%Y%m%d')
+    frm = (NOW - dt.timedelta(days=5 * 365 + 40)).strftime('%Y%m%d'); to = NOW.astimezone(VN).strftime('%Y%m%d')
     for x in d['data']['rows']:
         if x.get('shortName') not in WATCH_FUNDS: continue
         c = x.get('productNavChange') or {}
@@ -92,29 +92,44 @@ def funds():
 def etf():
     vh = {'Referer': 'https://trading.vietcap.com.vn/', 'Origin': 'https://trading.vietcap.com.vn', 'Content-Type': 'application/json'}
     r = req('https://trading.vietcap.com.vn/api/chart/OHLCChart/gap-chart',
-            {'timeFrame': 'ONE_DAY', 'symbols': [WATCH_ETF], 'to': int(time.time()), 'countBack': 260}, vh)
+            {'timeFrame': 'ONE_DAY', 'symbols': [WATCH_ETF], 'to': int(time.time()), 'countBack': 1400}, vh)
     s = r[0]
     dates = [dt.datetime.fromtimestamp(int(t), VN).strftime('%Y-%m-%d') for t in s['t']]
     cs = list(zip(dates, s['c']))
     row = {'symbol': WATCH_ETF, 'name': 'Quỹ ETF DCVFMVN30', 'close': cs[-1][1], 'volume': (s.get('v') or [None])[-1], 'date': cs[-1][0]}
     row.update(summary(cs))
     write('etf', [row], 'Vietcap (trading.vietcap.com.vn), giá đóng cửa VND/CCQ; thay đổi % tính từ giá đóng cửa')
-    write('etf_history', [{'date': d_, 'close': c_} for d_, c_ in cs], 'Vietcap (trading.vietcap.com.vn), giá đóng cửa ngày, khoảng 1 năm')
+    write('etf_history', [{'date': d_, 'close': c_} for d_, c_ in cs], 'Vietcap (trading.vietcap.com.vn), giá đóng cửa ngày, khoảng 5 năm')
 
 # 3. BTC (CoinGecko)
 def btc():
     p = req('https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=usd,vnd&include_24hr_change=true')['bitcoin']
-    time.sleep(2)
-    h = req('https://api.coingecko.com/api/v3/coins/bitcoin/market_chart?vs_currency=usd&days=365&interval=daily')
-    seen = {}
-    for ms, v in h['prices']:
-        seen[dt.datetime.fromtimestamp(ms / 1000, dt.timezone.utc).strftime('%Y-%m-%d')] = round(v, 2)
+    seen, src = {}, 'Coinbase Exchange (api.exchange.coinbase.com)'
+    try:
+        end = NOW
+        start_limit = NOW - dt.timedelta(days=5 * 365 + 40)
+        while end > start_limit:
+            start = max(end - dt.timedelta(days=299), start_limit)
+            rows_ = req('https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity=86400&start=%s&end=%s'
+                        % (start.strftime('%Y-%m-%dT%H:%M:%SZ'), end.strftime('%Y-%m-%dT%H:%M:%SZ')))
+            for t_, lo, hi, op, cl, vol in rows_:
+                seen[dt.datetime.fromtimestamp(t_, dt.timezone.utc).strftime('%Y-%m-%d')] = round(cl, 2)
+            end = start - dt.timedelta(days=1)
+            time.sleep(0.4)
+    except Exception as e:
+        print('coinbase fail, dùng CoinGecko 365 ngày:', repr(e))
+        seen, src = {}, 'CoinGecko (api.coingecko.com)'
+        time.sleep(2)
+        h = req('https://api.coingecko.com/api/v3/coins/bitcoin/market_chart?vs_currency=usd&days=365&interval=daily')
+        for ms, v in h['prices']:
+            seen[dt.datetime.fromtimestamp(ms / 1000, dt.timezone.utc).strftime('%Y-%m-%d')] = round(v, 2)
+    seen[NOW.strftime('%Y-%m-%d')] = p['usd']
     cs = sorted(seen.items())
     row = {'asset': 'Bitcoin', 'usd': p['usd'], 'vnd': p['vnd'], 'chg_24h': round(p['usd_24h_change'], 2)}
     s = summary(cs); s.pop('chg_1d')
     row.update(s)
     write('btc', [row], 'CoinGecko (api.coingecko.com), giá 1 BTC theo USD và VND; thay đổi % theo USD')
-    write('btc_history', [{'date': k, 'usd': v} for k, v in cs], 'CoinGecko (api.coingecko.com), giá BTC/USD theo ngày, 1 năm')
+    write('btc_history', [{'date': k, 'usd': v} for k, v in cs], src + ', giá BTC/USD đóng cửa theo ngày (UTC), tối đa 5 năm')
 
 def cells(row):
     return [re.sub(r'\s+', ' ', html.unescape(re.sub(r'<[^>]+>', ' ', c))).strip() for c in re.findall(r'<t[hd][^>]*>.*?</t[hd]>', row, re.S)]

@@ -23,6 +23,9 @@ h3{margin:0;font-size:15px;font-weight:600}
 .date{color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
 .big{font-family:Georgia,"Times New Roman",serif;font-size:28px;font-variant-numeric:tabular-nums;margin-top:4px;display:inline-block}
 .unit{color:var(--muted);font-size:12px}
+.chg{font-size:14px;font-weight:600;font-variant-numeric:tabular-nums;margin-left:6px}
+.chg.up{color:var(--up)}.chg.down{color:var(--down)}
+.chg small{font-weight:400;color:var(--muted);font-size:11px;margin-left:4px}
 .chart{position:relative;min-height:170px;margin-top:8px}
 .chart svg text{fill:var(--muted);font-size:11px}
 .chart .gl line{stroke:var(--grid)}
@@ -41,16 +44,18 @@ footer{color:var(--muted);font-size:11px;margin-top:20px}
       <button type="button" data-range="91" aria-pressed="true">3T</button>
       <button type="button" data-range="182" aria-pressed="false">6T</button>
       <button type="button" data-range="365" aria-pressed="false">1N</button>
+      <button type="button" data-range="1095" aria-pressed="false">3N</button>
+      <button type="button" data-range="1826" aria-pressed="false">5N</button>
     </div>
   </div>
   <div class="grid">
-    <div class="card"><div class="top"><h3>DCDS</h3><span class="date" id="d-DCDS"></span></div><span class="big" id="p-DCDS">—</span> <span class="unit">đ</span><div class="chart" data-series="DCDS"></div></div>
-    <div class="card"><div class="top"><h3>VESAF</h3><span class="date" id="d-VESAF"></span></div><span class="big" id="p-VESAF">—</span> <span class="unit">đ</span><div class="chart" data-series="VESAF"></div></div>
-    <div class="card"><div class="top"><h3>E1VFVN30</h3><span class="date" id="d-E1VFVN30"></span></div><span class="big" id="p-E1VFVN30">—</span> <span class="unit">đ</span><div class="chart" data-series="E1VFVN30"></div></div>
-    <div class="card"><div class="top"><h3>Bitcoin</h3></div><span class="big" id="p-BTC">—</span> <span class="unit">USD</span><div class="chart" data-series="BTC"></div></div>
-    <div class="card"><div class="top"><h3>Vàng nhẫn DOJI (bán ra)</h3></div><span class="big" id="p-GOLD">—</span> <span class="unit">đ/lượng</span><div class="chart" data-series="GOLD"></div></div>
+    <div class="card"><div class="top"><h3>DCDS</h3><span class="date" id="d-DCDS"></span></div><span class="big" id="p-DCDS">—</span> <span class="unit">đ</span> <span class="chg" id="c-DCDS"></span><div class="chart" data-series="DCDS"></div></div>
+    <div class="card"><div class="top"><h3>VESAF</h3><span class="date" id="d-VESAF"></span></div><span class="big" id="p-VESAF">—</span> <span class="unit">đ</span> <span class="chg" id="c-VESAF"></span><div class="chart" data-series="VESAF"></div></div>
+    <div class="card"><div class="top"><h3>E1VFVN30</h3><span class="date" id="d-E1VFVN30"></span></div><span class="big" id="p-E1VFVN30">—</span> <span class="unit">đ</span> <span class="chg" id="c-E1VFVN30"></span><div class="chart" data-series="E1VFVN30"></div></div>
+    <div class="card"><div class="top"><h3>Bitcoin</h3></div><span class="big" id="p-BTC">—</span> <span class="unit">USD</span> <span class="chg" id="c-BTC"></span><div class="chart" data-series="BTC"></div></div>
+    <div class="card"><div class="top"><h3>Vàng nhẫn DOJI (bán ra)</h3></div><span class="big" id="p-GOLD">—</span> <span class="unit">đ/lượng</span> <span class="chg" id="c-GOLD"></span><div class="chart" data-series="GOLD"></div></div>
   </div>
-  <footer>Nguồn: Fmarket, Vietcap, CoinGecko, 24HMoney. Tự cập nhật mỗi ngày.</footer>
+  <footer>Nguồn: Fmarket, Vietcap, CoinGecko, Coinbase, 24HMoney. Tự cập nhật lúc 8:31, 13:31 và 19:31 mỗi ngày.</footer>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
 <script>
@@ -87,12 +92,21 @@ footer{color:var(--muted);font-size:11px;margin-top:20px}
     document.querySelectorAll('.chart').forEach(el => {
       const s = SERIES[el.dataset.series];
       el.replaceChildren();
+      const chg = document.getElementById('c-' + el.dataset.series);
+      if (chg) { chg.textContent = ''; chg.className = 'chg'; }
       const msg = t => { const d = document.createElement('div'); d.className = 'empty'; d.textContent = t; el.append(d); };
       if (!D[s.src]) return msg('Không tải được lịch sử giá.');
       const parse = d3.utcParse('%Y-%m-%d');
       let pts = rows(s.src).filter(s.f).map(r => ({t: parse(r.date), v: +r[s.y]})).filter(p => p.t && isFinite(p.v)).sort((a, b) => a.t - b.t);
-      if (pts.length) { const cut = d3.utcDay.offset(pts[pts.length - 1].t, -days); pts = pts.filter(p => p.t >= cut); }
+      let cut = null;
+      if (pts.length) { cut = d3.utcDay.offset(pts[pts.length - 1].t, -days); pts = pts.filter(p => p.t >= cut); }
       if (pts.length < 2) return msg('Đang ghi lịch sử giá mỗi ngày.');
+      if (chg && pts[0].v) {
+        const pc = (pts[pts.length - 1].v / pts[0].v - 1) * 100;
+        chg.className = 'chg ' + (pc > 0 ? 'up' : pc < 0 ? 'down' : '');
+        chg.textContent = (pc > 0 ? '+' : pc < 0 ? '−' : '') + Math.abs(pc).toLocaleString('vi-VN', {minimumFractionDigits: 2, maximumFractionDigits: 2}) + '%';
+        if ((pts[0].t - cut) / 864e5 > 10) { const sm = document.createElement('small'); sm.textContent = 'từ ' + d3.utcFormat('%d/%m/%Y')(pts[0].t); chg.append(sm); }
+      }
       const W = el.clientWidth || 300, H = 170;
       const color = pts[pts.length - 1].v >= pts[0].v ? css('--up') : css('--down');
       const y = d3.scaleLinear().domain(d3.extent(pts, p => p.v)).nice(4);
@@ -103,7 +117,7 @@ footer{color:var(--muted);font-size:11px;margin-top:20px}
       const x = d3.scaleUtc().domain(d3.extent(pts, p => p.t)).range([m.l, W - m.r]);
       y.range([H - m.b, m.t]);
       svg.append('g').attr('class', 'gl').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(4).tickSize(-(W - m.l - m.r)).tickFormat(shortV)).call(g => g.select('.domain').remove());
-      svg.append('g').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x).ticks(Math.max(2, Math.floor((W - m.l) / 80))).tickFormat(d3.utcFormat('%d/%m')).tickSizeOuter(0));
+      svg.append('g').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x).ticks(Math.max(2, Math.floor((W - m.l) / 80))).tickFormat(days > 400 ? d3.utcFormat('%m/%Y') : d3.utcFormat('%d/%m')).tickSizeOuter(0));
       svg.append('path').datum(pts).attr('fill', color).attr('fill-opacity', 0.1).attr('d', d3.area().x(p => x(p.t)).y0(H - m.b).y1(p => y(p.v)));
       svg.append('path').datum(pts).attr('fill', 'none').attr('stroke', color).attr('stroke-width', 1.75).attr('d', d3.line().x(p => x(p.t)).y(p => y(p.v)));
       const dot = svg.append('circle').attr('r', 3.5).attr('fill', color).style('display', 'none');
