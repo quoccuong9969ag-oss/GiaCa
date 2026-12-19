@@ -22,12 +22,14 @@ h1{font-family:Georgia,"Times New Roman",serif;font-weight:400;font-size:28px;ma
 .bar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:flex-end;margin-bottom:12px}
 .dca-form{justify-content:flex-start;font-size:14px}
 .dca-form input,.dca-form select,#dca-asset{font:inherit;font-size:14px;padding:5px 8px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--fg)}
+.dca-form input.rate{width:64px}
 .dca-form input{width:130px;text-align:right;font-variant-numeric:tabular-nums}
 .tablewrap{overflow-x:auto;padding:8px 12px}
 .dca-table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:14px}
 .dca-table th{color:var(--muted);font-weight:500;font-size:12px;text-align:right;padding:8px;border-bottom:1px solid var(--line)}
 .dca-table td{text-align:right;padding:10px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
 .dca-table tr:last-child td{border-bottom:0}
+.dca-table tr.sav td{background:color-mix(in srgb,#c08a2c 8%,transparent)}
 .dca-table th:first-child,.dca-table td:first-child{text-align:left;font-weight:600}
 .dca-table td small{display:block;font-size:11px}
 .up{color:var(--up)}.down{color:var(--down)}.na{color:var(--muted)}
@@ -39,7 +41,7 @@ h1{font-family:Georgia,"Times New Roman",serif;font-weight:400;font-size:28px;ma
 .dca-chart{min-height:220px}
 .legend{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .lg{display:inline-block;width:14px;height:3px;border-radius:2px;margin-left:8px}
-.lg-v{background:var(--fg)}.lg-i{background:var(--muted);height:0;border-top:2px dashed var(--muted)}
+.lg-s{background:#c08a2c}.lg-v{background:var(--fg)}.lg-i{background:var(--muted);height:0;border-top:2px dashed var(--muted)}
 .note{color:var(--muted);font-size:11px;margin-top:12px}
 .mini{font:inherit;font-size:12px;padding:3px 6px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--fg)}
 .ls-cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
@@ -107,6 +109,7 @@ footer{color:var(--muted);font-size:11px;margin-top:20px;display:flex;flex-wrap:
     <div class="bar dca-form">
       <label>Mỗi tháng <input id="dca-amt" type="text" inputmode="numeric" value="1.000.000"> đ</label>
       <label>vào ngày <select id="dca-day"></select></label>
+      <label>so với gửi tiết kiệm <input id="dca-rate" class="rate" type="text" inputmode="decimal" value="6"> %/năm</label>
     </div>
     <div class="card tablewrap">
       <table class="dca-table">
@@ -129,11 +132,11 @@ footer{color:var(--muted);font-size:11px;margin-top:20px;display:flex;flex-wrap:
       </div>
       <div class="dca-sum" id="dca-sum"></div>
       <div class="chart dca-chart" id="dca-chart"></div>
-      <div class="legend"><span class="lg lg-v"></span>Giá trị danh mục <span class="lg lg-i"></span>Tiền đã bỏ vào</div>
+      <div class="legend"><span class="lg lg-v"></span>Giá trị danh mục <span class="lg lg-i"></span>Tiền đã bỏ vào <span class="lg lg-s"></span>Nếu gửi tiết kiệm</div>
     </div>
-    <p class="note">Mô phỏng theo giá quá khứ, mua vào ngày đã chọn (hoặc phiên kế tiếp nếu nghỉ), chưa tính phí. BTC quy đổi theo tỷ giá hiện tại. Vàng DOJI chưa đủ lịch sử để tính.</p>
+    <p class="note">Mô phỏng theo giá quá khứ, mua vào ngày đã chọn (hoặc phiên kế tiếp nếu nghỉ), chưa tính phí. Tiết kiệm: mỗi tháng gửi cùng số tiền, lãi kép theo năm, lãi suất cố định. BTC quy đổi theo tỷ giá hiện tại. Vàng DOJI chưa đủ lịch sử để tính.</p>
   </section>
-  <footer><span>Nguồn: Fmarket, Vietcap, CoinGecko, Coinbase, 24HMoney. Tự cập nhật lúc 8:31, 13:31 và 19:31 mỗi ngày.</span><span class="credit">v1.4 · Tạo bởi Trương Quốc Cường</span></footer>
+  <footer><span>Nguồn: Fmarket, Vietcap, CoinGecko, Coinbase, 24HMoney. Tự cập nhật lúc 8:31, 13:31 và 19:31 mỗi ngày.</span><span class="credit">v1.5 · Tạo bởi Trương Quốc Cường</span></footer>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
 <script>
@@ -274,6 +277,17 @@ footer{color:var(--muted);font-size:11px;margin-top:20px;display:flex;flex-wrap:
     const value = units * pts[pts.length - 1].v * fx;
     return {invested, value, pl: value - invested, pct: invested ? (value / invested - 1) * 100 : 0, n, trace: out};
   }
+  const rateEl = document.getElementById('dca-rate');
+  const getRate = () => { const v = parseFloat(String(rateEl.value).replace(',', '.')); return isFinite(v) ? v / 100 : 0; };
+  const todayIso = new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
+  // Gửi tiết kiệm: mỗi tháng gửi amount, lãi kép theo năm, tính theo số ngày gửi
+  function depositDates(day, years, end){
+    const [ey, em] = end.split('-').map(Number); let y = ey - years, m = em - 1; const out = [];
+    while (true) { const t = iso(y, m, day); if (t > end) break; out.push(t); m++; if (m > 11) { m = 0; y++; } }
+    return out;
+  }
+  const dd = (a, b) => (Date.parse(b) - Date.parse(a)) / 864e5;
+  function savingsAt(dates, amount, rate, t){ let inv = 0, val = 0; for (const d of dates) { if (d > t) break; inv += amount; val += amount * Math.pow(1 + rate, dd(d, t) / 365); } return {inv, val}; }
   const vnd = v => nf.format(Math.round(v));
   const shortVnd = v => { const a = Math.abs(v), sg = v > 0 ? '+' : v < 0 ? '−' : ''; return sg + (a >= 1e9 ? (a / 1e9).toLocaleString('vi-VN', {maximumFractionDigits: 2}) + ' tỷ' : a >= 1e6 ? (a / 1e6).toLocaleString('vi-VN', {maximumFractionDigits: 1}) + ' tr' : nf.format(Math.round(a))); };
   const pctTxt = p => (p > 0 ? '+' : p < 0 ? '−' : '') + Math.abs(p).toLocaleString('vi-VN', {minimumFractionDigits: 1, maximumFractionDigits: 1}) + '%';
@@ -304,6 +318,23 @@ footer{color:var(--muted);font-size:11px;margin-top:20px;display:flex;flex-wrap:
       }
       body.append(tr);
     });
+    const rate = getRate();
+    const tr = document.createElement('tr'); tr.className = 'sav';
+    const th = document.createElement('td'); th.textContent = 'Tiết kiệm ' + (rate * 100).toLocaleString('vi-VN', {maximumFractionDigits: 2}) + '%'; tr.append(th);
+    for (let y = 1; y <= 5; y++) {
+      const td = document.createElement('td');
+      if (!amount) { td.textContent = '—'; td.className = 'na'; }
+      else {
+        const r = savingsAt(depositDates(day, y, todayIso), amount, rate, todayIso);
+        const pl = r.val - r.inv, pc = r.inv ? (r.val / r.inv - 1) * 100 : 0;
+        td.className = pl > 0 ? 'up' : pl < 0 ? 'down' : '';
+        td.textContent = shortVnd(pl);
+        const sm = document.createElement('small'); sm.textContent = pctTxt(pc); td.append(sm);
+        td.title = 'Đã gửi ' + vnd(r.inv) + ' đ, cả gốc lẫn lãi ' + vnd(r.val) + ' đ';
+      }
+      tr.append(td);
+    }
+    body.append(tr);
     drawDcaChart();
   }
   function drawDcaChart(){
@@ -316,13 +347,15 @@ footer{color:var(--muted);font-size:11px;margin-top:20px;display:flex;flex-wrap:
     el.replaceChildren(); sum.replaceChildren();
     const r = amount ? simulate(seriesPts(key), amount, day, years, a.fx, true) : null;
     if (!r || r.trace.length < 2) { const d = document.createElement('div'); d.className = 'empty'; d.textContent = 'Chưa đủ lịch sử giá để mô phỏng.'; el.append(d); return; }
-    [['Đã bỏ vào', vnd(r.invested) + ' đ', ''], ['Giá trị hiện tại', vnd(r.value) + ' đ', ''], ['Lãi / lỗ', shortVnd(r.pl) + ' đ (' + pctTxt(r.pct) + ')', r.pl > 0 ? 'up' : r.pl < 0 ? 'down' : ''], ['Số lần mua', String(r.n), '']].forEach(([l, v, c]) => {
+    const lastT = r.trace[r.trace.length - 1].t, sEnd = savingsAt(depositDates(day, years, lastT), amount, getRate(), lastT).val;
+    [['Đã bỏ vào', vnd(r.invested) + ' đ', ''], ['Giá trị hiện tại', vnd(r.value) + ' đ', ''], ['Lãi / lỗ', shortVnd(r.pl) + ' đ (' + pctTxt(r.pct) + ')', r.pl > 0 ? 'up' : r.pl < 0 ? 'down' : ''], ['Nếu gửi tiết kiệm', vnd(sEnd) + ' đ', ''], ['Chênh lệch so với tiết kiệm', shortVnd(r.value - sEnd) + ' đ', r.value - sEnd > 0 ? 'up' : r.value - sEnd < 0 ? 'down' : '']].forEach(([l, v, c]) => {
       const d = document.createElement('div'); d.textContent = l; const b = document.createElement('b'); b.textContent = v; if (c) b.className = c; d.append(b); sum.append(d);
     });
     const parse = d3.utcParse('%Y-%m-%d');
-    const pts = r.trace.map(p => ({t: parse(p.t), inv: p.inv, val: p.val}));
+    const rate = getRate(), sdates = depositDates(day, years, r.trace[r.trace.length - 1].t);
+    const pts = r.trace.map(p => ({t: parse(p.t), inv: p.inv, val: p.val, sav: savingsAt(sdates, amount, rate, p.t).val}));
     const W = el.clientWidth || 600, H = 220;
-    const y = d3.scaleLinear().domain([0, d3.max(pts, p => Math.max(p.inv, p.val))]).nice(4);
+    const y = d3.scaleLinear().domain([0, d3.max(pts, p => Math.max(p.inv, p.val, p.sav))]).nice(4);
     const svg = d3.select(el).append('svg').attr('width', W).attr('height', H).attr('role', 'img').attr('aria-label', 'Giá trị danh mục DCA ' + a.name);
     const sv = v => v >= 1e9 ? (v / 1e9).toLocaleString('vi-VN', {maximumFractionDigits: 1}) + 'tỷ' : v >= 1e6 ? (v / 1e6).toLocaleString('vi-VN', {maximumFractionDigits: 0}) + 'tr' : String(v);
     const probe = svg.append('text').text(sv(y.domain()[1]));
@@ -333,6 +366,7 @@ footer{color:var(--muted);font-size:11px;margin-top:20px;display:flex;flex-wrap:
     svg.append('g').attr('class', 'gl').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(4).tickSize(-(W - m.l - m.r)).tickFormat(sv)).call(g => g.select('.domain').remove());
     svg.append('g').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x).ticks(Math.max(2, Math.floor((W - m.l) / 80))).tickFormat(d3.utcFormat('%m/%Y')).tickSizeOuter(0));
     svg.append('path').datum(pts).attr('fill', 'none').attr('stroke', css('--muted')).attr('stroke-width', 1.5).attr('stroke-dasharray', '4 3').attr('d', d3.line().curve(d3.curveStepAfter).x(p => x(p.t)).y(p => y(p.inv)));
+    svg.append('path').datum(pts).attr('fill', 'none').attr('stroke', '#c08a2c').attr('stroke-width', 1.5).attr('d', d3.line().x(p => x(p.t)).y(p => y(p.sav)));
     svg.append('path').datum(pts).attr('fill', 'none').attr('stroke', css('--fg')).attr('stroke-width', 1.75).attr('d', d3.line().x(p => x(p.t)).y(p => y(p.val)));
     const dot = svg.append('circle').attr('r', 3.5).attr('fill', css('--fg')).style('display', 'none');
     const tip = document.createElement('div'); tip.className = 'tip'; tip.hidden = true; el.append(tip);
@@ -341,7 +375,7 @@ footer{color:var(--muted);font-size:11px;margin-top:20px;display:flex;flex-wrap:
       .on('pointermove', ev => {
         const [mx] = d3.pointer(ev); const p = pts[bis(pts, x.invert(mx))];
         dot.style('display', null).attr('cx', x(p.t)).attr('cy', y(p.val));
-        tip.hidden = false; tip.textContent = df(p.t) + ': ' + vnd(p.val) + ' đ / đã bỏ ' + vnd(p.inv) + ' đ';
+        tip.hidden = false; tip.textContent = df(p.t) + ': ' + vnd(p.val) + ' đ · tiết kiệm ' + vnd(p.sav) + ' đ · đã bỏ ' + vnd(p.inv) + ' đ';
         tip.style.left = Math.min(Math.max(x(p.t) - tip.offsetWidth / 2, 0), W - tip.offsetWidth) + 'px';
         tip.style.top = Math.max(y(p.val) - 34, 0) + 'px';
       })
@@ -349,6 +383,7 @@ footer{color:var(--muted);font-size:11px;margin-top:20px;display:flex;flex-wrap:
   }
   amtEl.addEventListener('input', drawDca);
   dayEl.addEventListener('change', drawDca);
+  rateEl.addEventListener('input', drawDca);
   document.getElementById('dca-asset').addEventListener('change', drawDcaChart);
   document.querySelectorAll('#dca-years button').forEach(btn => btn.addEventListener('click', () => {
     document.querySelectorAll('#dca-years button').forEach(x => x.setAttribute('aria-pressed', x === btn ? 'true' : 'false'));
