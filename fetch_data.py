@@ -1,0 +1,159 @@
+#!/usr/bin/env python3
+"""Lấy dữ liệu giá tài sản VN từ nguồn công khai, ghi JSON {rows, meta} cho dashboard.
+Nguồn: api.fmarket.vn (DCDS, VESAF), trading.vietcap.com.vn (E1VFVN30), api.coingecko.com (BTC),
+24hmoney.vn (giá vàng DOJI). Chạy: python3 -I fetch_data.py [out_dir]
+"""
+import json, re, sys, time, html, gzip, os, datetime as dt, urllib.request, urllib.error
+
+OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data')
+HIST = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'history')
+UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36'
+VN = dt.timezone(dt.timedelta(hours=7))
+NOW = dt.datetime.now(dt.timezone.utc)
+CODE = open(os.path.abspath(__file__), encoding='utf8').read()
+
+def req(url, data=None, headers=None, raw=False):
+    h = {'User-Agent': UA, 'Accept-Encoding': 'gzip'}
+    h.update(headers or {})
+    body = None
+    if data is not None:
+        body = json.dumps(data).encode() if isinstance(data, (dict, list)) else data.encode()
+    for attempt in range(4):
+        try:
+            r = urllib.request.urlopen(urllib.request.Request(url, data=body, headers=h), timeout=40)
+            break
+        except urllib.error.HTTPError as e:
+            if e.code != 429 or attempt == 3: raise
+            time.sleep(20 * (attempt + 1))
+    b = r.read()
+    if r.headers.get('Content-Encoding') == 'gzip' or b[:2] == b'\x1f\x8b':
+        b = gzip.decompress(b)
+    t = b.decode('utf8')
+    return t if raw else json.loads(t)
+
+def num(s):
+    s = (s or '').replace(',', '').strip()
+    try: return float(s)
+    except ValueError: return None
+
+def write(name, rows, source):
+    meta = [{'label': 'Nguồn', 'value': source},
+            {'label': 'Lấy lúc', 'value': NOW.isoformat(timespec='seconds')},
+            {'label': 'fetch_data.py', 'value': CODE, 'type': 'code', 'lang': 'python'}]
+    with open(os.path.join(OUT, name + '.json'), 'w', encoding='utf8') as f:
+        json.dump({'rows': rows, 'meta': meta}, f, ensure_ascii=False)
+    print(name, len(rows))
+
+def ms_date(ms):
+    return dt.datetime.fromtimestamp(ms / 1000, VN).strftime('%Y-%m-%d') if ms else None
+
+WATCH_FUNDS = ['DCDS', 'VESAF']
+WATCH_ETF = 'E1VFVN30'
+GOLD_BRAND = 'DOJI'
+
+def summary(cs):
+    """cs: list of (date, value) ascending -> dict of % changes."""
+    last = cs[-1][1]
+    ld = dt.date.fromisoformat(cs[-1][0])
+    def since(days):
+        target = (ld - dt.timedelta(days=days)).isoformat()
+        older = [v for d_, v in cs if d_ <= target]
+        if not older and cs and (dt.date.fromisoformat(cs[0][0]) - dt.date.fromisoformat(target)).days <= 3:
+            older = [cs[0][1]]  # nguồn chỉ trả đúng 365 ngày: chấp nhận lệch tối đa 3 ngày
+        return round((last / older[-1] - 1) * 100, 2) if older and older[-1] else None
+    return {'chg_1d': round((last / cs[-2][1] - 1) * 100, 2) if len(cs) > 1 else None,
+            'chg_1m': since(30), 'chg_3m': since(91), 'chg_6m': since(182), 'chg_12m': since(365)}
+
+# 1. Quỹ mở (Fmarket): DCDS, VESAF
+def funds():
+    d = req('https://api.fmarket.vn/res/products/filter', {
+        'types': ['NEW_FUND', 'TRADING_FUND'], 'issuerIds': [], 'sortOrder': 'DESC', 'sortField': 'navTo12Months',
+        'page': 1, 'pageSize': 300, 'isIpo': False, 'fundAssetTypes': [], 'bondRemainPeriods': [], 'searchField': '',
+        'isBuyByReward': False, 'thirdAppIds': []}, {'Content-Type': 'application/json'})
+    rows, hist = [], []
+    frm = (NOW - dt.timedelta(days=400)).strftime('%Y%m%d'); to = NOW.astimezone(VN).strftime('%Y%m%d')
+    for x in d['data']['rows']:
+        if x.get('shortName') not in WATCH_FUNDS: continue
+        c = x.get('productNavChange') or {}
+        rows.append({'code': x['shortName'], 'name': x.get('name'),
+                     'issuer': (x.get('owner') or {}).get('shortName') or (x.get('owner') or {}).get('name'),
+                     'nav': x.get('nav'), 'chg_1d': c.get('navToPrevious'), 'chg_1m': c.get('navTo1Months'),
+                     'chg_3m': c.get('navTo3Months'), 'chg_6m': c.get('navTo6Months'), 'chg_12m': c.get('navTo12Months'),
+                     'chg_36m': c.get('navTo36Months'), 'date': ms_date(c.get('updateAt'))})
+        h = req('https://api.fmarket.vn/res/product/get-nav-history',
+                {'isAllData': 0, 'productId': x['id'], 'fromDate': frm, 'toDate': to}, {'Content-Type': 'application/json'})
+        for p_ in sorted(h['data'], key=lambda r: r['navDate']):
+            hist.append({'date': p_['navDate'], 'code': x['shortName'], 'nav': p_['nav']})
+    rows.sort(key=lambda r: WATCH_FUNDS.index(r['code']))
+    write('funds', rows, 'Fmarket (api.fmarket.vn), giá CCQ (NAV/đơn vị) theo VND, thay đổi theo %')
+    write('fund_history', hist, 'Fmarket (api.fmarket.vn), NAV/đơn vị theo ngày, khoảng 13 tháng')
+
+# 2. ETF E1VFVN30 (Vietcap)
+def etf():
+    vh = {'Referer': 'https://trading.vietcap.com.vn/', 'Origin': 'https://trading.vietcap.com.vn', 'Content-Type': 'application/json'}
+    r = req('https://trading.vietcap.com.vn/api/chart/OHLCChart/gap-chart',
+            {'timeFrame': 'ONE_DAY', 'symbols': [WATCH_ETF], 'to': int(time.time()), 'countBack': 260}, vh)
+    s = r[0]
+    dates = [dt.datetime.fromtimestamp(int(t), VN).strftime('%Y-%m-%d') for t in s['t']]
+    cs = list(zip(dates, s['c']))
+    row = {'symbol': WATCH_ETF, 'name': 'Quỹ ETF DCVFMVN30', 'close': cs[-1][1], 'volume': (s.get('v') or [None])[-1], 'date': cs[-1][0]}
+    row.update(summary(cs))
+    write('etf', [row], 'Vietcap (trading.vietcap.com.vn), giá đóng cửa VND/CCQ; thay đổi % tính từ giá đóng cửa')
+    write('etf_history', [{'date': d_, 'close': c_} for d_, c_ in cs], 'Vietcap (trading.vietcap.com.vn), giá đóng cửa ngày, khoảng 1 năm')
+
+# 3. BTC (CoinGecko)
+def btc():
+    p = req('https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=usd,vnd&include_24hr_change=true')['bitcoin']
+    time.sleep(2)
+    h = req('https://api.coingecko.com/api/v3/coins/bitcoin/market_chart?vs_currency=usd&days=365&interval=daily')
+    seen = {}
+    for ms, v in h['prices']:
+        seen[dt.datetime.fromtimestamp(ms / 1000, dt.timezone.utc).strftime('%Y-%m-%d')] = round(v, 2)
+    cs = sorted(seen.items())
+    row = {'asset': 'Bitcoin', 'usd': p['usd'], 'vnd': p['vnd'], 'chg_24h': round(p['usd_24h_change'], 2)}
+    s = summary(cs); s.pop('chg_1d')
+    row.update(s)
+    write('btc', [row], 'CoinGecko (api.coingecko.com), giá 1 BTC theo USD và VND; thay đổi % theo USD')
+    write('btc_history', [{'date': k, 'usd': v} for k, v in cs], 'CoinGecko (api.coingecko.com), giá BTC/USD theo ngày, 1 năm')
+
+def cells(row):
+    return [re.sub(r'\s+', ' ', html.unescape(re.sub(r'<[^>]+>', ' ', c))).strip() for c in re.findall(r'<t[hd][^>]*>.*?</t[hd]>', row, re.S)]
+
+# 4. Vàng DOJI (24hmoney)
+def gold():
+    s = req('https://24hmoney.vn/gia-vang', raw=True)
+    tb = re.findall(r'<table.*?</table>', s, re.S)[0]
+    rows, brand = [], None
+    def split(v):
+        m = re.match(r'([\d,]+)\s*([▲▼])?\s*([\d,]+)?', v)
+        if not m: return None, None
+        ch = num(m.group(3)) if m.group(3) else 0
+        return num(m.group(1)), (-ch if m.group(2) == '▼' else ch)
+    for r in re.findall(r'<tr.*?</tr>', tb, re.S)[1:]:
+        c = cells(r)
+        if len(c) == 1: brand = c[0]; continue
+        if len(c) < 3 or brand != GOLD_BRAND: continue
+        buy, cb = split(c[1]); sell, cs_ = split(c[2])
+        if sell is None: continue
+        product = re.sub(r'\s+(vàng .*)$', '', c[0])
+        rows.append({'product': product, 'buy': buy, 'sell': sell, 'chg_buy': cb, 'chg_sell': cs_, 'spread': (sell - buy) if buy else None})
+    if not rows: raise RuntimeError('Không thấy dòng DOJI trên trang 24hmoney')
+    upd = re.search(r'Cập nhật bởi 24HMoney\s*([\d:]+\s*-\s*[\d/]+)', s)
+    write('gold', rows, '24HMoney (24hmoney.vn/gia-vang), giá vàng DOJI, VND/lượng' + (', trang cập nhật ' + upd.group(1) if upd else ''))
+    path = os.path.join(HIST, 'gold_history.json')
+    hist = json.load(open(path, encoding='utf8')) if os.path.exists(path) else []
+    day = NOW.astimezone(VN).strftime('%Y-%m-%d')
+    hist = [h for h in hist if h['date'] != day and h.get('product') in [r['product'] for r in rows]]
+    hist += [{'date': day, 'product': r['product'], 'buy': r['buy'], 'sell': r['sell']} for r in rows]
+    hist.sort(key=lambda h: (h['date'], h['product']))
+    json.dump(hist, open(path, 'w', encoding='utf8'), ensure_ascii=False)
+    write('gold_history', hist, '24HMoney, giá vàng DOJI ghi lại mỗi ngày kể từ 19/12/2026 (nguồn không có lịch sử)')
+
+if __name__ == '__main__':
+    os.makedirs(OUT, exist_ok=True); os.makedirs(HIST, exist_ok=True)
+    fails = []
+    for f in (funds, etf, btc, gold):
+        try: f()
+        except Exception as e:
+            fails.append(f.__name__); print('FAIL', f.__name__, repr(e))
+    print('fails:', fails)

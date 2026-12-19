@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Theo dõi giá tài sản</title>
+<style>
+:root{--bg:#faf9f5;--panel:#fff;--fg:#1f1e1d;--muted:#73726c;--line:#e8e6dc;--up:#2f8f4e;--down:#c8423b;--grid:#eeece4}
+@media (prefers-color-scheme:dark){:root{--bg:#1f1e1d;--panel:#262624;--fg:#f5f4ef;--muted:#a3a29c;--line:#3a3936;--up:#5cc27f;--down:#ef6b62;--grid:#33322f}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:1200px;margin:0 auto;padding:24px 16px 40px}
+.head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px}
+h1{font-family:Georgia,"Times New Roman",serif;font-weight:400;font-size:28px;margin:0}
+.updated{color:var(--muted);font-size:12px;margin-top:4px}
+.range{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.range button{border:0;background:transparent;color:var(--muted);padding:6px 14px;font:inherit;font-size:13px;cursor:pointer}
+.range button[aria-pressed="true"]{background:var(--panel);color:var(--fg);font-weight:600}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px;min-width:0}
+.top{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+h3{margin:0;font-size:15px;font-weight:600}
+.date{color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+.big{font-family:Georgia,"Times New Roman",serif;font-size:28px;font-variant-numeric:tabular-nums;margin-top:4px;display:inline-block}
+.unit{color:var(--muted);font-size:12px}
+.chart{position:relative;min-height:170px;margin-top:8px}
+.chart svg text{fill:var(--muted);font-size:11px}
+.chart .gl line{stroke:var(--grid)}
+.chart .domain{stroke:var(--line)}
+.tip{position:absolute;pointer-events:none;background:var(--panel);border:1px solid var(--line);box-shadow:0 4px 12px rgba(0,0,0,.12);border-radius:6px;padding:4px 8px;font-size:12px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.empty{display:flex;align-items:center;justify-content:center;min-height:170px;color:var(--muted);font-size:12px}
+footer{color:var(--muted);font-size:11px;margin-top:20px}
+</style>
+</head>
+<body>
+<main>
+  <div class="head">
+    <div><h1>Theo dõi giá tài sản</h1><div class="updated" id="updated"></div></div>
+    <div class="range" role="group" aria-label="Khoảng thời gian">
+      <button type="button" data-range="30" aria-pressed="false">1T</button>
+      <button type="button" data-range="91" aria-pressed="true">3T</button>
+      <button type="button" data-range="182" aria-pressed="false">6T</button>
+      <button type="button" data-range="365" aria-pressed="false">1N</button>
+    </div>
+  </div>
+  <div class="grid">
+    <div class="card"><div class="top"><h3>DCDS</h3><span class="date" id="d-DCDS"></span></div><span class="big" id="p-DCDS">—</span> <span class="unit">đ</span><div class="chart" data-series="DCDS"></div></div>
+    <div class="card"><div class="top"><h3>VESAF</h3><span class="date" id="d-VESAF"></span></div><span class="big" id="p-VESAF">—</span> <span class="unit">đ</span><div class="chart" data-series="VESAF"></div></div>
+    <div class="card"><div class="top"><h3>E1VFVN30</h3><span class="date" id="d-E1VFVN30"></span></div><span class="big" id="p-E1VFVN30">—</span> <span class="unit">đ</span><div class="chart" data-series="E1VFVN30"></div></div>
+    <div class="card"><div class="top"><h3>Bitcoin</h3></div><span class="big" id="p-BTC">—</span> <span class="unit">USD</span><div class="chart" data-series="BTC"></div></div>
+    <div class="card"><div class="top"><h3>Vàng nhẫn DOJI (bán ra)</h3></div><span class="big" id="p-GOLD">—</span> <span class="unit">đ/lượng</span><div class="chart" data-series="GOLD"></div></div>
+  </div>
+  <footer>Nguồn: Fmarket, Vietcap, CoinGecko, 24HMoney. Tự cập nhật mỗi ngày.</footer>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
+<script>
+(async function(){
+  const names = ['funds','fund_history','etf','etf_history','btc','btc_history','gold','gold_history'];
+  const D = {};
+  await Promise.all(names.map(async n => {
+    try { const j = await (await fetch('data/' + n + '.json', {cache: 'no-cache'})).json(); D[n] = j; } catch (e) { D[n] = null; }
+  }));
+  const rows = n => (D[n] && D[n].rows) || [];
+  const nf = new Intl.NumberFormat('vi-VN', {maximumFractionDigits: 0});
+  const fd = s => { const p = String(s || '').split('-'); return p.length === 3 ? p[2] + '/' + p[1] + '/' + p[0] : ''; };
+  const set = (id, t) => { const el = document.getElementById(id); if (el) el.textContent = t; };
+  const fund = c => rows('funds').find(r => r.code === c) || {};
+  ['DCDS','VESAF'].forEach(c => { set('p-' + c, fund(c).nav != null ? nf.format(fund(c).nav) : '—'); set('d-' + c, fd(fund(c).date)); });
+  const e = rows('etf')[0] || {}; set('p-E1VFVN30', e.close != null ? nf.format(e.close) : '—'); set('d-E1VFVN30', fd(e.date));
+  const b = rows('btc')[0] || {}; set('p-BTC', b.usd != null ? nf.format(b.usd) : '—');
+  const g = rows('gold').find(r => r.product === 'Vàng Nhẫn DOJI') || {}; set('p-GOLD', g.sell != null ? nf.format(g.sell) : '—');
+  const meta = D.btc && D.btc.meta && D.btc.meta.find(m => m.label === 'Lấy lúc');
+  if (meta) set('updated', 'Cập nhật ' + new Date(meta.value).toLocaleString('vi-VN', {timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'short', timeStyle: 'short'}));
+
+  const SERIES = {
+    DCDS: {src: 'fund_history', f: r => r.code === 'DCDS', y: 'nav', unit: 'đ'},
+    VESAF: {src: 'fund_history', f: r => r.code === 'VESAF', y: 'nav', unit: 'đ'},
+    E1VFVN30: {src: 'etf_history', f: () => true, y: 'close', unit: 'đ'},
+    BTC: {src: 'btc_history', f: () => true, y: 'usd', unit: 'USD'},
+    GOLD: {src: 'gold_history', f: r => r.product === 'Vàng Nhẫn DOJI', y: 'sell', unit: 'đ'}
+  };
+  const shortV = v => Math.abs(v) >= 1e6 ? (v / 1e6).toLocaleString('vi-VN', {maximumFractionDigits: 1}) + 'tr' : Math.abs(v) >= 1e3 ? (v / 1e3).toLocaleString('vi-VN', {maximumFractionDigits: 1}) + 'k' : String(v);
+  const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+  function draw(){
+    const btn = document.querySelector('.range button[aria-pressed="true"]');
+    const days = btn ? +btn.dataset.range : 91;
+    document.querySelectorAll('.chart').forEach(el => {
+      const s = SERIES[el.dataset.series];
+      el.replaceChildren();
+      const msg = t => { const d = document.createElement('div'); d.className = 'empty'; d.textContent = t; el.append(d); };
+      if (!D[s.src]) return msg('Không tải được lịch sử giá.');
+      const parse = d3.utcParse('%Y-%m-%d');
+      let pts = rows(s.src).filter(s.f).map(r => ({t: parse(r.date), v: +r[s.y]})).filter(p => p.t && isFinite(p.v)).sort((a, b) => a.t - b.t);
+      if (pts.length) { const cut = d3.utcDay.offset(pts[pts.length - 1].t, -days); pts = pts.filter(p => p.t >= cut); }
+      if (pts.length < 2) return msg('Đang ghi lịch sử giá mỗi ngày.');
+      const W = el.clientWidth || 300, H = 170;
+      const color = pts[pts.length - 1].v >= pts[0].v ? css('--up') : css('--down');
+      const y = d3.scaleLinear().domain(d3.extent(pts, p => p.v)).nice(4);
+      const svg = d3.select(el).append('svg').attr('width', W).attr('height', H).attr('role', 'img').attr('aria-label', 'Biểu đồ giá ' + el.dataset.series);
+      const probe = svg.append('text').text(shortV(y.domain()[1]));
+      const ml = Math.ceil(probe.node().getComputedTextLength()) + 8; probe.remove();
+      const m = {t: 6, r: 8, b: 22, l: ml};
+      const x = d3.scaleUtc().domain(d3.extent(pts, p => p.t)).range([m.l, W - m.r]);
+      y.range([H - m.b, m.t]);
+      svg.append('g').attr('class', 'gl').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(4).tickSize(-(W - m.l - m.r)).tickFormat(shortV)).call(g => g.select('.domain').remove());
+      svg.append('g').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x).ticks(Math.max(2, Math.floor((W - m.l) / 80))).tickFormat(d3.utcFormat('%d/%m')).tickSizeOuter(0));
+      svg.append('path').datum(pts).attr('fill', color).attr('fill-opacity', 0.1).attr('d', d3.area().x(p => x(p.t)).y0(H - m.b).y1(p => y(p.v)));
+      svg.append('path').datum(pts).attr('fill', 'none').attr('stroke', color).attr('stroke-width', 1.75).attr('d', d3.line().x(p => x(p.t)).y(p => y(p.v)));
+      const dot = svg.append('circle').attr('r', 3.5).attr('fill', color).style('display', 'none');
+      const tip = document.createElement('div'); tip.className = 'tip'; tip.hidden = true; el.append(tip);
+      const df = d3.utcFormat('%d/%m/%Y'), bis = d3.bisector(p => p.t).center;
+      svg.append('rect').attr('x', m.l).attr('width', W - m.l - m.r).attr('height', H - m.b).attr('fill', 'transparent')
+        .on('pointermove', ev => {
+          const [mx] = d3.pointer(ev); const p = pts[bis(pts, x.invert(mx))];
+          dot.style('display', null).attr('cx', x(p.t)).attr('cy', y(p.v));
+          tip.hidden = false; tip.textContent = df(p.t) + ': ' + nf.format(p.v) + ' ' + s.unit;
+          tip.style.left = Math.min(Math.max(x(p.t) - tip.offsetWidth / 2, 0), W - tip.offsetWidth) + 'px';
+          tip.style.top = Math.max(y(p.v) - 34, 0) + 'px';
+        })
+        .on('pointerleave', () => { dot.style('display', 'none'); tip.hidden = true; });
+    });
+  }
+  document.querySelectorAll('.range button').forEach(btn => btn.addEventListener('click', () => {
+    document.querySelectorAll('.range button').forEach(x => x.setAttribute('aria-pressed', x === btn ? 'true' : 'false'));
+    draw();
+  }));
+  let rt; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(draw, 150); });
+  draw();
+})();
+</script>
+</body>
+</html>
