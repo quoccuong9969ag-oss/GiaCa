@@ -136,15 +136,19 @@ footer{color:var(--muted);font-size:11px;margin-top:20px;display:flex;flex-wrap:
     </div>
     <p class="note">Mô phỏng theo giá quá khứ, mua vào ngày đã chọn (hoặc phiên kế tiếp nếu nghỉ), chưa tính phí. Tiết kiệm: mỗi tháng gửi cùng số tiền, lãi kép theo năm, lãi suất cố định. BTC quy đổi theo tỷ giá hiện tại. Vàng DOJI chưa đủ lịch sử để tính.</p>
   </section>
-  <footer><span>Nguồn: Fmarket, Vietcap, CoinGecko, Coinbase, 24HMoney. Tự cập nhật lúc 8:31, 13:31 và 19:31 mỗi ngày.</span><span class="credit">v1.5 · Tạo bởi Trương Quốc Cường</span></footer>
+  <footer><span>Nguồn: Fmarket, Vietcap, CoinGecko, Coinbase, 24HMoney. Tự cập nhật lúc 8:31, 13:31 và 19:31 mỗi ngày.</span><span class="credit">v1.6 · Tạo bởi Trương Quốc Cường</span></footer>
 </main>
-<script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
+<script src="d3.slim.min.js"></script>
 <script>
 (async function(){
   const names = ['funds','fund_history','etf','etf_history','btc','btc_history','gold','gold_history','deposit'];
   const D = {};
   await Promise.all(names.map(async n => {
-    try { const j = await (await fetch('data/' + n + '.json', {cache: 'no-cache'})).json(); D[n] = j; } catch (e) { D[n] = null; }
+    try {
+      const j = await (await fetch('data/' + n + '.json', {cache: 'no-cache'})).json();
+      if (j.cols) j.rows = j.rows.map(a => Object.fromEntries(j.cols.map((c, i) => [c, a[i]])));
+      D[n] = j;
+    } catch (e) { D[n] = null; }
   }));
   const rows = n => (D[n] && D[n].rows) || [];
   const nf = new Intl.NumberFormat('vi-VN', {maximumFractionDigits: 0});
@@ -155,8 +159,8 @@ footer{color:var(--muted);font-size:11px;margin-top:20px;display:flex;flex-wrap:
   const e = rows('etf')[0] || {}; set('p-E1VFVN30', e.close != null ? nf.format(e.close) : '—'); set('d-E1VFVN30', fd(e.date));
   const b = rows('btc')[0] || {}; set('p-BTC', b.usd != null ? nf.format(b.usd) : '—');
   const g = rows('gold').find(r => r.product === 'Vàng Nhẫn DOJI') || {}; set('p-GOLD', g.sell != null ? nf.format(g.sell) : '—');
-  const meta = D.btc && D.btc.meta && D.btc.meta.find(m => m.label === 'Lấy lúc');
-  if (meta) set('updated', 'Cập nhật ' + new Date(meta.value).toLocaleString('vi-VN', {timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'short', timeStyle: 'short'}));
+  const at = D.btc && (D.btc.at || (D.btc.meta && (D.btc.meta.find(m => m.label === 'Lấy lúc') || {}).value));
+  if (at) set('updated', 'Cập nhật ' + new Date(at).toLocaleString('vi-VN', {timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'short', timeStyle: 'short'}));
 
   const SERIES = {
     DCDS: {src: 'fund_history', f: r => r.code === 'DCDS', y: 'nav', unit: 'đ'},
@@ -194,11 +198,11 @@ footer{color:var(--muted);font-size:11px;margin-top:20px;display:flex;flex-wrap:
       const svg = d3.select(el).append('svg').attr('width', W).attr('height', H).attr('role', 'img').attr('aria-label', 'Biểu đồ giá ' + el.dataset.series);
       const probe = svg.append('text').text(shortV(y.domain()[1]));
       const ml = Math.ceil(probe.node().getComputedTextLength()) + 8; probe.remove();
-      const m = {t: 6, r: 8, b: 22, l: ml};
+      const m = {t: 6, r: 16, b: 22, l: ml};
       const x = d3.scaleUtc().domain(d3.extent(pts, p => p.t)).range([m.l, W - m.r]);
       y.range([H - m.b, m.t]);
       svg.append('g').attr('class', 'gl').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(4).tickSize(-(W - m.l - m.r)).tickFormat(shortV)).call(g => g.select('.domain').remove());
-      svg.append('g').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x).ticks(Math.max(2, Math.floor((W - m.l) / 80))).tickFormat(days > 400 ? d3.utcFormat('%m/%Y') : d3.utcFormat('%d/%m')).tickSizeOuter(0));
+      svg.append('g').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x).ticks(Math.min(Math.max(2, Math.floor((W - m.l) / 80)), Math.max(1, Math.round((pts[pts.length - 1].t - pts[0].t) / 864e5)))).tickFormat(days > 400 ? d3.utcFormat('%m/%Y') : d3.utcFormat('%d/%m')).tickSizeOuter(0));
       svg.append('path').datum(pts).attr('fill', color).attr('fill-opacity', 0.1).attr('d', d3.area().x(p => x(p.t)).y0(H - m.b).y1(p => y(p.v)));
       svg.append('path').datum(pts).attr('fill', 'none').attr('stroke', color).attr('stroke-width', 1.75).attr('d', d3.line().x(p => x(p.t)).y(p => y(p.v)));
       const dot = svg.append('circle').attr('r', 3.5).attr('fill', color).style('display', 'none');

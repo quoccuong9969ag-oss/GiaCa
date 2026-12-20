@@ -10,7 +10,6 @@ HIST = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'history')
 UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36'
 VN = dt.timezone(dt.timedelta(hours=7))
 NOW = dt.datetime.now(dt.timezone.utc)
-CODE = open(os.path.abspath(__file__), encoding='utf8').read()
 
 def req(url, data=None, headers=None, raw=False):
     h = {'User-Agent': UA, 'Accept-Encoding': 'gzip'}
@@ -38,11 +37,12 @@ def num(s):
     except ValueError: return None
 
 def write(name, rows, source):
-    meta = [{'label': 'Nguồn', 'value': source},
-            {'label': 'Lấy lúc', 'value': NOW.isoformat(timespec='seconds')},
-            {'label': 'fetch_data.py', 'value': CODE, 'type': 'code', 'lang': 'python'}]
+    """Ghi gọn: tên cột một lần, mỗi dòng là một mảng giá trị (nhẹ hơn ~2 lần)."""
+    cols = list(rows[0].keys()) if rows else []
+    out = {'src': source, 'at': NOW.isoformat(timespec='seconds'), 'cols': cols,
+           'rows': [[r.get(c) for c in cols] for r in rows]}
     with open(os.path.join(OUT, name + '.json'), 'w', encoding='utf8') as f:
-        json.dump({'rows': rows, 'meta': meta}, f, ensure_ascii=False)
+        json.dump(out, f, ensure_ascii=False, separators=(',', ':'))
     print(name, len(rows))
 
 def ms_date(ms):
