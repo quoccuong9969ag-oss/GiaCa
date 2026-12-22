@@ -30,6 +30,8 @@ jobs:
         with:
           python-version: '3.12'
       - name: Lấy giá mới
+        id: fetch
+        continue-on-error: true    # nguồn nào lấy được vẫn lưu và đăng; báo lỗi ở bước cuối
         if: github.event_name != 'push'
         run: python3 -I fetch_data.py
       - name: Lưu dữ liệu vào kho
@@ -46,3 +48,8 @@ jobs:
           path: .
       - id: deploy
         uses: actions/deploy-pages@v4
+      - name: Báo lỗi nếu có nguồn không lấy được
+        if: steps.fetch.outcome == 'failure'
+        run: |
+          echo "::error::Có nguồn giá không lấy được, xem dòng FAIL ở bước 'Lấy giá mới'"
+          exit 1

@@ -134,9 +134,9 @@ footer{color:var(--muted);font-size:11px;margin-top:20px;display:flex;flex-wrap:
       <div class="chart dca-chart" id="dca-chart"></div>
       <div class="legend"><span class="lg lg-v"></span>Giá trị danh mục <span class="lg lg-i"></span>Tiền đã bỏ vào <span class="lg lg-s"></span>Nếu gửi tiết kiệm</div>
     </div>
-    <p class="note">Mô phỏng theo giá quá khứ, mua vào ngày đã chọn (hoặc phiên kế tiếp nếu nghỉ), chưa tính phí. Tiết kiệm: mỗi tháng gửi cùng số tiền, lãi kép theo năm, lãi suất cố định. BTC quy đổi theo tỷ giá hiện tại. Vàng DOJI chưa đủ lịch sử để tính.</p>
+    <p class="note">Mô phỏng theo giá quá khứ, mua 12 lần mỗi năm vào ngày đã chọn (hoặc phiên kế tiếp nếu nghỉ), chưa tính phí. Tiết kiệm: mỗi tháng gửi cùng số tiền, lãi kép theo năm, lãi suất cố định. BTC quy đổi theo tỷ giá hiện tại. Vàng DOJI chưa đủ lịch sử để tính.</p>
   </section>
-  <footer><span>Nguồn: Fmarket, Vietcap, CoinGecko, Coinbase, 24HMoney. Tự cập nhật lúc 8:31, 13:31 và 19:31 mỗi ngày.</span><span class="credit">v1.6 · Tạo bởi Trương Quốc Cường</span></footer>
+  <footer><span>Nguồn: Fmarket, Vietcap, CoinGecko, Coinbase, 24HMoney. Tự cập nhật lúc 8:31, 13:31 và 19:31 mỗi ngày.</span><span class="credit">v1.6.1 · Tạo bởi Trương Quốc Cường</span></footer>
 </main>
 <script src="d3.slim.min.js"></script>
 <script>
@@ -159,8 +159,12 @@ footer{color:var(--muted);font-size:11px;margin-top:20px;display:flex;flex-wrap:
   const e = rows('etf')[0] || {}; set('p-E1VFVN30', e.close != null ? nf.format(e.close) : '—'); set('d-E1VFVN30', fd(e.date));
   const b = rows('btc')[0] || {}; set('p-BTC', b.usd != null ? nf.format(b.usd) : '—');
   const g = rows('gold').find(r => r.product === 'Vàng Nhẫn DOJI') || {}; set('p-GOLD', g.sell != null ? nf.format(g.sell) : '—');
-  const at = D.btc && (D.btc.at || (D.btc.meta && (D.btc.meta.find(m => m.label === 'Lấy lúc') || {}).value));
-  if (at) set('updated', 'Cập nhật ' + new Date(at).toLocaleString('vi-VN', {timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'short', timeStyle: 'short'}));
+  // Mỗi lần chạy ghi cùng một mốc 'at' cho mọi file: file có mốc cũ hơn là nguồn vừa lấy lỗi
+  const at = names.map(n => (D[n] && D[n].at) || '').sort().pop();
+  if (at) {
+    const stale = [['funds', 'DCDS, VESAF'], ['etf', 'E1VFVN30'], ['btc', 'Bitcoin'], ['gold', 'vàng DOJI'], ['deposit', 'lãi suất']].filter(([n]) => !D[n] || D[n].at !== at).map(x => x[1]);
+    set('updated', 'Cập nhật ' + new Date(at).toLocaleString('vi-VN', {timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'short', timeStyle: 'short'}) + (stale.length ? ' · Chưa lấy được giá mới: ' + stale.join(', ') : ''));
+  }
 
   const SERIES = {
     DCDS: {src: 'fund_history', f: r => r.code === 'DCDS', y: 'nav', unit: 'đ'},
@@ -257,21 +261,11 @@ footer{color:var(--muted);font-size:11px;margin-top:20px;display:flex;flex-wrap:
   const iso = (y, m, d) => { const last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate(); return new Date(Date.UTC(y, m, Math.min(d, last))).toISOString().slice(0, 10); };
   function simulate(pts, amount, day, years, fx, trace){
     if (!fx || pts.length < 2) return null;
-    const end = pts[pts.length - 1].d, [ey, em] = end.split('-').map(Number);
-    const sy = ey - years, sm = em - 1;
-    const startTarget = iso(sy, sm, day);
-    if (pts[0].d > startTarget) return null;  // chưa đủ lịch sử
-    let units = 0, invested = 0, i = 0, n = 0, y = sy, m = sm;
-    const out = [];
-    const buys = [];
-    while (true) {
-      const target = iso(y, m, day);
-      if (target > end) break;
-      while (i < pts.length && pts[i].d < target) i++;
-      if (i >= pts.length) break;
-      buys.push(i);
-      m++; if (m > 11) { m = 0; y++; }
-    }
+    const end = pts[pts.length - 1].d, dates = depositDates(day, years, end);
+    if (pts[0].d > dates[0]) return null;  // chưa đủ lịch sử
+    let units = 0, invested = 0, i = 0, n = 0;
+    const out = [], buys = [];
+    for (const target of dates) { while (pts[i].d < target) i++; buys.push(i); }
     let b = 0;
     const from = buys.length ? buys[0] : pts.length;
     for (let k = from; k < pts.length; k++) {
@@ -284,13 +278,14 @@ footer{color:var(--muted);font-size:11px;margin-top:20px;display:flex;flex-wrap:
   const rateEl = document.getElementById('dca-rate');
   const getRate = () => { const v = parseFloat(String(rateEl.value).replace(',', '.')); return isFinite(v) ? v / 100 : 0; };
   const todayIso = new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
-  // Gửi tiết kiệm: mỗi tháng gửi amount, lãi kép theo năm, tính theo số ngày gửi
+  // Các ngày mua/gửi: đúng 12 lần mỗi năm, lần cuối là ngày đã chọn gần nhất không quá end
   function depositDates(day, years, end){
-    const [ey, em] = end.split('-').map(Number); let y = ey - years, m = em - 1; const out = [];
-    while (true) { const t = iso(y, m, day); if (t > end) break; out.push(t); m++; if (m > 11) { m = 0; y++; } }
-    return out;
+    const [ey, em] = end.split('-').map(Number);
+    const last = iso(ey, em - 1, day) <= end ? em - 1 : em - 2;
+    return Array.from({length: 12 * years}, (_, k) => iso(ey, last - 12 * years + 1 + k, day));
   }
   const dd = (a, b) => (Date.parse(b) - Date.parse(a)) / 864e5;
+  // Gửi tiết kiệm: mỗi tháng gửi amount, lãi kép theo năm, tính theo số ngày gửi
   function savingsAt(dates, amount, rate, t){ let inv = 0, val = 0; for (const d of dates) { if (d > t) break; inv += amount; val += amount * Math.pow(1 + rate, dd(d, t) / 365); } return {inv, val}; }
   const vnd = v => nf.format(Math.round(v));
   const shortVnd = v => { const a = Math.abs(v), sg = v > 0 ? '+' : v < 0 ? '−' : ''; return sg + (a >= 1e9 ? (a / 1e9).toLocaleString('vi-VN', {maximumFractionDigits: 2}) + ' tỷ' : a >= 1e6 ? (a / 1e6).toLocaleString('vi-VN', {maximumFractionDigits: 1}) + ' tr' : nf.format(Math.round(a))); };

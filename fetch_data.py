@@ -3,7 +3,7 @@
 Nguồn: api.fmarket.vn (DCDS, VESAF), trading.vietcap.com.vn (E1VFVN30), api.coingecko.com + api.exchange.coinbase.com (BTC),
 24hmoney.vn (giá vàng DOJI, lãi suất tiền gửi). Chạy: python3 -I fetch_data.py [out_dir]
 """
-import json, re, sys, time, html, gzip, os, datetime as dt, urllib.request, urllib.error
+import json, re, sys, time, html, gzip, os, datetime as dt, http.client, urllib.request, urllib.error
 
 OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data')
 HIST = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'history')
@@ -19,14 +19,17 @@ def req(url, data=None, headers=None, raw=False):
         body = json.dumps(data).encode() if isinstance(data, (dict, list)) else data.encode()
     for attempt in range(4):
         try:
-            r = urllib.request.urlopen(urllib.request.Request(url, data=body, headers=h), timeout=40)
+            with urllib.request.urlopen(urllib.request.Request(url, data=body, headers=h), timeout=40) as r:
+                b, enc = r.read(), r.headers.get('Content-Encoding')
             break
         except urllib.error.HTTPError as e:
             # 429: giới hạn tốc độ; 400/5xx: Vietcap đôi khi trả lỗi tạm thời
             if e.code not in (400, 429, 500, 502, 503, 504) or attempt == 3: raise
             time.sleep(20 * (attempt + 1) if e.code == 429 else 5 * (attempt + 1))
-    b = r.read()
-    if r.headers.get('Content-Encoding') == 'gzip' or b[:2] == b'\x1f\x8b':
+        except (OSError, http.client.HTTPException):  # mất kết nối, quá giờ, đứt giữa chừng
+            if attempt == 3: raise
+            time.sleep(5 * (attempt + 1))
+    if enc == 'gzip' or b[:2] == b'\x1f\x8b':
         b = gzip.decompress(b)
     t = b.decode('utf8')
     return t if raw else json.loads(t)
@@ -36,17 +39,20 @@ def num(s):
     try: return float(s)
     except ValueError: return None
 
+def save(path, obj, **kw):
+    """Ghi ra file tạm rồi đổi tên, để lỗi giữa chừng không làm hỏng file cũ."""
+    with open(path + '.tmp', 'w', encoding='utf8') as f:
+        json.dump(obj, f, ensure_ascii=False, **kw)
+    os.replace(path + '.tmp', path)
+
 def write(name, rows, source):
     """Ghi gọn: tên cột một lần, mỗi dòng là một mảng giá trị (nhẹ hơn ~2 lần)."""
-    cols = list(rows[0].keys()) if rows else []
+    if not rows: raise RuntimeError(name + ': nguồn không trả dữ liệu, giữ file cũ')
+    cols = list(rows[0].keys())
     out = {'src': source, 'at': NOW.isoformat(timespec='seconds'), 'cols': cols,
            'rows': [[r.get(c) for c in cols] for r in rows]}
-    with open(os.path.join(OUT, name + '.json'), 'w', encoding='utf8') as f:
-        json.dump(out, f, ensure_ascii=False, separators=(',', ':'))
+    save(os.path.join(OUT, name + '.json'), out, separators=(',', ':'))
     print(name, len(rows))
-
-def ms_date(ms):
-    return dt.datetime.fromtimestamp(ms / 1000, VN).strftime('%Y-%m-%d') if ms else None
 
 WATCH_FUNDS = ['DCDS', 'VESAF']
 WATCH_ETF = 'E1VFVN30'
@@ -76,15 +82,20 @@ def funds():
     for x in d['data']['rows']:
         if x.get('shortName') not in WATCH_FUNDS: continue
         c = x.get('productNavChange') or {}
-        rows.append({'code': x['shortName'], 'name': x.get('name'),
-                     'issuer': (x.get('owner') or {}).get('shortName') or (x.get('owner') or {}).get('name'),
-                     'nav': x.get('nav'), 'chg_1d': c.get('navToPrevious'), 'chg_1m': c.get('navTo1Months'),
-                     'chg_3m': c.get('navTo3Months'), 'chg_6m': c.get('navTo6Months'), 'chg_12m': c.get('navTo12Months'),
-                     'chg_36m': c.get('navTo36Months'), 'date': ms_date(c.get('updateAt'))})
         h = req('https://api.fmarket.vn/res/product/get-nav-history',
                 {'isAllData': 0, 'productId': x['id'], 'fromDate': frm, 'toDate': to}, {'Content-Type': 'application/json'})
-        for p_ in sorted(h['data'], key=lambda r: r['navDate']):
+        navs = sorted(h['data'], key=lambda r: r['navDate'])
+        if not navs: raise RuntimeError(x['shortName'] + ': Fmarket trả lịch sử rỗng, giữ file cũ')
+        # updateAt là lúc Fmarket cập nhật, không phải ngày của NAV: lấy giá và ngày từ phiên cuối trong lịch sử
+        rows.append({'code': x['shortName'], 'name': x.get('name'),
+                     'issuer': (x.get('owner') or {}).get('shortName') or (x.get('owner') or {}).get('name'),
+                     'nav': navs[-1]['nav'], 'chg_1d': c.get('navToPrevious'), 'chg_1m': c.get('navTo1Months'),
+                     'chg_3m': c.get('navTo3Months'), 'chg_6m': c.get('navTo6Months'), 'chg_12m': c.get('navTo12Months'),
+                     'chg_36m': c.get('navTo36Months'), 'date': navs[-1]['navDate']})
+        for p_ in navs:
             hist.append({'date': p_['navDate'], 'code': x['shortName'], 'nav': p_['nav']})
+    missing = [c for c in WATCH_FUNDS if c not in [r['code'] for r in rows]]
+    if missing: raise RuntimeError('Fmarket thiếu quỹ ' + ', '.join(missing) + ', giữ file cũ')
     rows.sort(key=lambda r: WATCH_FUNDS.index(r['code']))
     write('funds', rows, 'Fmarket (api.fmarket.vn), giá CCQ (NAV/đơn vị) theo VND, thay đổi theo %')
     write('fund_history', hist, 'Fmarket (api.fmarket.vn), NAV/đơn vị theo ngày, khoảng 13 tháng')
@@ -118,8 +129,12 @@ def btc():
             end = start - dt.timedelta(days=1)
             time.sleep(0.4)
     except Exception as e:
-        print('coinbase fail, dùng CoinGecko 365 ngày:', repr(e))
+        print('coinbase fail, dùng CoinGecko cho 365 ngày gần nhất:', repr(e))
         seen, src = {}, 'CoinGecko (api.coingecko.com)'
+        old = os.path.join(OUT, 'btc_history.json')
+        if os.path.exists(old):  # giữ phần lịch sử cũ hơn 365 ngày
+            with open(old, encoding='utf8') as f: seen = dict(json.load(f)['rows'])
+            src = 'Coinbase Exchange + CoinGecko'
         time.sleep(2)
         h = req('https://api.coingecko.com/api/v3/coins/bitcoin/market_chart?vs_currency=usd&days=365&interval=daily')
         for ms, v in h['prices']:
@@ -159,10 +174,11 @@ def gold():
     path = os.path.join(HIST, 'gold_history.json')
     hist = json.load(open(path, encoding='utf8')) if os.path.exists(path) else []
     day = NOW.astimezone(VN).strftime('%Y-%m-%d')
-    hist = [h for h in hist if h['date'] != day and h.get('product') in [r['product'] for r in rows]]
+    today = [r['product'] for r in rows]  # chỉ thay dòng hôm nay của sản phẩm vừa lấy được, không xóa lịch sử
+    hist = [h for h in hist if h['date'] != day or h.get('product') not in today]
     hist += [{'date': day, 'product': r['product'], 'buy': r['buy'], 'sell': r['sell']} for r in rows]
     hist.sort(key=lambda h: (h['date'], h['product']))
-    json.dump(hist, open(path, 'w', encoding='utf8'), ensure_ascii=False)
+    save(path, hist)
     write('gold_history', hist, '24HMoney, giá vàng DOJI ghi lại mỗi ngày kể từ 19/12/2026 (nguồn không có lịch sử)')
 
 # 5. Lãi suất tiền gửi (24hmoney)
@@ -189,3 +205,4 @@ if __name__ == '__main__':
         except Exception as e:
             fails.append(f.__name__); print('FAIL', f.__name__, repr(e))
     print('fails:', fails)
+    if fails: sys.exit(1)  # để GitHub Actions báo lỗi
