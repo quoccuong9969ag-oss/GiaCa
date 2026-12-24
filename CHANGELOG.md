@@ -1,5 +1,9 @@
 # Nhật ký thay đổi
 
+## v1.7.0
+- Thêm ETF FUEVFVND: thẻ giá, biểu đồ 5 năm và mô phỏng DCA.
+- Ô lãi suất tiết kiệm trải hết chiều ngang trang.
+
 ## v1.6.2
 - Vietcap lỗi thì lấy giá E1VFVN30 phiên gần nhất từ 24HMoney và ghép vào lịch sử đã lưu; cả hai nguồn đều lỗi mới báo đỏ.
 
