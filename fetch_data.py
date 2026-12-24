@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Lấy dữ liệu giá tài sản VN từ nguồn công khai, ghi JSON {rows, meta} cho dashboard.
 Nguồn: api.fmarket.vn (DCDS, VESAF), trading.vietcap.com.vn (E1VFVN30), api.coingecko.com + api.exchange.coinbase.com (BTC),
-24hmoney.vn (giá vàng DOJI, lãi suất tiền gửi). Chạy: python3 -I fetch_data.py [out_dir]
+24hmoney.vn (giá vàng DOJI, lãi suất tiền gửi, dự phòng cho E1VFVN30). Chạy: python3 -I fetch_data.py [out_dir]
 """
 import json, re, sys, time, html, gzip, os, datetime as dt, http.client, urllib.request, urllib.error
 
@@ -100,18 +100,43 @@ def funds():
     write('funds', rows, 'Fmarket (api.fmarket.vn), giá CCQ (NAV/đơn vị) theo VND, thay đổi theo %')
     write('fund_history', hist, 'Fmarket (api.fmarket.vn), NAV/đơn vị theo ngày, khoảng 13 tháng')
 
-# 2. ETF E1VFVN30 (Vietcap)
-def etf():
+# 2. ETF E1VFVN30 (Vietcap, dự phòng 24hmoney)
+def etf_vietcap():
     vh = {'Referer': 'https://trading.vietcap.com.vn/', 'Origin': 'https://trading.vietcap.com.vn', 'Content-Type': 'application/json'}
     r = req('https://trading.vietcap.com.vn/api/chart/OHLCChart/gap-chart',
             {'timeFrame': 'ONE_DAY', 'symbols': [WATCH_ETF], 'to': int(time.time()), 'countBack': 1400}, vh)
     s = r[0]
     dates = [dt.datetime.fromtimestamp(int(t), VN).strftime('%Y-%m-%d') for t in s['t']]
-    cs = list(zip(dates, s['c']))
-    row = {'symbol': WATCH_ETF, 'name': 'Quỹ ETF DCVFMVN30', 'close': cs[-1][1], 'volume': (s.get('v') or [None])[-1], 'date': cs[-1][0]}
+    return list(zip(dates, s['c'])), (s.get('v') or [None])[-1]
+
+def etf_24hmoney():
+    """Dự phòng khi Vietcap lỗi: trang mã chỉ có phiên gần nhất, nên ghép vào lịch sử đã lưu."""
+    with open(os.path.join(OUT, 'etf_history.json'), encoding='utf8') as f: old = [tuple(r) for r in json.load(f)['rows']]
+    s = req('https://24hmoney.vn/stock/' + WATCH_ETF, raw=True)
+    s = re.sub(r'<(script|style)\b.*?</\1>', ' ', s, flags=re.S | re.I)
+    s = re.sub(r'\s+', ' ', html.unescape(re.sub(r'<[^>]+>', ' ', s)))
+    m = re.search(WATCH_ETF + r' \(HOSE\).{0,200}? ([\d.]+) [+-]?[\d.]+ ?\( ?[+-]?[\d.]+ ?% ?\).{0,100}?KL: ?([\d,]+) CP.{0,40}?Cập nhật lúc [\d:]+ (\d{1,2})/(\d{1,2})', s)
+    if not m: raise RuntimeError('Không đọc được giá %s trên trang 24hmoney' % WATCH_ETF)
+    close = round(float(m.group(1)) * 1000)  # trang ghi nghìn đồng
+    today = NOW.astimezone(VN).date()
+    day = dt.date(today.year, int(m.group(4)), int(m.group(3)))
+    if day > today: day = day.replace(year=today.year - 1)  # trang không ghi năm: đầu tháng 1 vẫn hiện phiên cuối tháng 12
+    day = day.isoformat()
+    if day < old[-1][0]: raise RuntimeError('24hmoney trả phiên cũ %s, giữ file cũ' % day)
+    if not 0.7 < close / old[-1][1] < 1.3: raise RuntimeError('24hmoney trả giá bất thường %s, giữ file cũ' % close)
+    return [r for r in old if r[0] != day] + [(day, close)], int(num(m.group(2)))
+
+def etf():
+    src = 'Vietcap (trading.vietcap.com.vn)'
+    try: cs, vol = etf_vietcap()
+    except Exception as e:
+        print('vietcap fail, dùng 24hmoney cho phiên gần nhất:', repr(e))
+        cs, vol = etf_24hmoney()
+        src = '24HMoney (24hmoney.vn), lịch sử từ Vietcap'
+    row = {'symbol': WATCH_ETF, 'name': 'Quỹ ETF DCVFMVN30', 'close': cs[-1][1], 'volume': vol, 'date': cs[-1][0]}
     row.update(summary(cs))
-    write('etf', [row], 'Vietcap (trading.vietcap.com.vn), giá đóng cửa VND/CCQ; thay đổi % tính từ giá đóng cửa')
-    write('etf_history', [{'date': d_, 'close': c_} for d_, c_ in cs], 'Vietcap (trading.vietcap.com.vn), giá đóng cửa ngày, khoảng 5 năm')
+    write('etf', [row], src + ', giá đóng cửa VND/CCQ; thay đổi % tính từ giá đóng cửa')
+    write('etf_history', [{'date': d_, 'close': c_} for d_, c_ in cs], src + ', giá đóng cửa ngày, khoảng 5 năm')
 
 # 3. BTC (CoinGecko)
 def btc():
